@@ -203,7 +203,9 @@
 	};
 
 	const extractTracks = () => {
-		const elements = document.querySelectorAll('[data-intersection-property-id^="tracks_track_"]');
+		const elements = document.querySelectorAll(
+			".HorizontalCardContainer_root__YoAAP[data-intersection-property-id]",
+		);
 
 		elements.forEach((el) => {
 			const titleEl = el.querySelector(".Meta_title__GGBnH");
@@ -214,7 +216,7 @@
 
 			if (!titleEl || artistEls.length === 0) return;
 
-			const id = el.getAttribute("data-intersection-property-id").replace("tracks_track_", "");
+			const id = el.getAttribute("data-intersection-property-id");
 			if (tracks.some((t) => t.id === id)) return;
 
 			tracks.push({
