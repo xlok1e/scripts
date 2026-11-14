@@ -1,36 +1,57 @@
+
 (() => {
-	const tracks = [];
-	let isScrolling = false;
-	let lastTrackCount = 0;
-	let sameCountIterations = 0;
+  // Останавливаем предыдущий запуск
+  window.__ymScraper?.stop();
 
-	const injectStyles = () => {
-		if (document.getElementById("ym-scraper-styles")) return;
-		const style = document.createElement("style");
-		style.id = "ym-scraper-styles";
-		style.textContent = `
-      @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400&display=swap');
+  document.getElementById("ym-scraper")?.remove();
+  document.getElementById("ym-scraper-styles")?.remove();
 
+  const tracks = new Map();
+
+  let isScrolling = true;
+  let status = "Scanning playlist...";
+  let idleIterations = 0;
+
+  const sleep = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+
+  // =========================
+  // STYLES
+  // =========================
+
+  const injectStyles = () => {
+    const style = document.createElement("style");
+    style.id = "ym-scraper-styles";
+
+    style.textContent = `
       #ym-scraper {
         position: fixed;
         top: 24px;
         right: 24px;
         z-index: 999999;
         width: 260px;
+        box-sizing: border-box;
         background: #0e0e0e;
         border: 1px solid #222;
         border-radius: 12px;
         padding: 20px;
-        font-family: 'DM Mono', monospace;
+        font-family: ui-monospace, SFMono-Regular,
+          Menlo, Consolas, monospace;
         font-size: 12px;
         color: #999;
-        box-shadow: 0 8px 40px rgba(0,0,0,0.6);
-        animation: ym-fadein 0.3s ease;
+        box-shadow: 0 8px 40px rgba(0,0,0,.6);
+        animation: ym-fadein .3s ease;
       }
 
       @keyframes ym-fadein {
-        from { opacity: 0; transform: translateY(-8px); }
-        to   { opacity: 1; transform: translateY(0); }
+        from {
+          opacity: 0;
+          transform: translateY(-8px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
       }
 
       #ym-scraper .ym-header {
@@ -42,9 +63,9 @@
 
       #ym-scraper .ym-label {
         font-size: 10px;
-        letter-spacing: 0.12em;
+        letter-spacing: .12em;
         text-transform: uppercase;
-        color: #444;
+        color: #666;
       }
 
       #ym-scraper .ym-status-dot {
@@ -52,46 +73,46 @@
         height: 7px;
         border-radius: 50%;
         background: #3b3b3b;
-        transition: background 0.3s;
       }
 
       #ym-scraper .ym-status-dot.active {
         background: #c8f560;
-        box-shadow: 0 0 8px rgba(200, 245, 96, 0.5);
+        box-shadow: 0 0 8px rgba(200,245,96,.5);
         animation: ym-pulse 1.4s ease-in-out infinite;
       }
 
       @keyframes ym-pulse {
         0%, 100% { opacity: 1; }
-        50%       { opacity: 0.4; }
+        50% { opacity: .4; }
       }
 
       #ym-scraper .ym-count {
         font-size: 36px;
         font-weight: 300;
         color: #f0f0f0;
-        letter-spacing: -0.02em;
+        letter-spacing: -.02em;
         line-height: 1;
         margin-bottom: 4px;
       }
 
       #ym-scraper .ym-count-label {
         font-size: 11px;
-        color: #3a3a3a;
+        color: #666;
         margin-bottom: 18px;
       }
 
       #ym-scraper .ym-divider {
         height: 1px;
-        background: #1e1e1e;
+        background: #222;
         margin-bottom: 18px;
       }
 
       #ym-scraper .ym-state {
         font-size: 11px;
-        color: #444;
+        color: #888;
         margin-bottom: 16px;
         min-height: 14px;
+        line-height: 1.5;
       }
 
       #ym-scraper .ym-buttons {
@@ -107,12 +128,13 @@
         border-radius: 7px;
         background: transparent;
         color: #ccc;
-        font-family: 'DM Mono', monospace;
+        font-family: inherit;
         font-size: 11px;
-        letter-spacing: 0.06em;
+        letter-spacing: .06em;
         cursor: pointer;
-        transition: background 0.15s, color 0.15s, border-color 0.15s;
         text-align: left;
+        transition: background .15s,
+          color .15s, border-color .15s;
       }
 
       #ym-scraper button:hover {
@@ -127,167 +149,384 @@
       }
 
       #ym-scraper button.primary:hover {
-        background: rgba(200, 245, 96, 0.07);
-        border-color: #d4ff6b;
+        background: rgba(200,245,96,.07);
       }
 
       #ym-scraper .ym-footer {
         margin-top: 18px;
         font-size: 10px;
-        color: #2e2e2e;
-        letter-spacing: 0.05em;
+        color: #555;
+        letter-spacing: .05em;
       }
 
       #ym-scraper .ym-footer span {
         color: #c8f560;
       }
     `;
-		document.head.appendChild(style);
-	};
 
-	const getPanel = () => {
-		let panel = document.getElementById("ym-scraper");
-		if (!panel) {
-			panel = document.createElement("div");
-			panel.id = "ym-scraper";
-			document.body.appendChild(panel);
-		}
-		return panel;
-	};
+    document.head.appendChild(style);
+  };
 
-	const renderPanel = () => {
-		const panel = getPanel();
+  // =========================
+  // PANEL
+  // =========================
 
-		panel.innerHTML = `
+  const getPanel = () => {
+    let panel = document.getElementById("ym-scraper");
+
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = "ym-scraper";
+      document.body.appendChild(panel);
+    }
+
+    return panel;
+  };
+
+  const renderPanel = () => {
+    const panel = getPanel();
+
+    panel.innerHTML = `
       <div class="ym-header">
         <span class="ym-label">Track Collector</span>
-        <span class="ym-status-dot ${isScrolling ? "active" : ""}"></span>
+        <span class="ym-status-dot ${
+          isScrolling ? "active" : ""
+        }"></span>
       </div>
 
-      <div class="ym-count">${tracks.length}</div>
+      <div class="ym-count">${tracks.size}</div>
       <div class="ym-count-label">tracks found</div>
 
       <div class="ym-divider"></div>
 
-      <div class="ym-state">${isScrolling ? "Scanning playlist..." : "Collection complete"}</div>
+      <div class="ym-state">${status}</div>
 
       <div class="ym-buttons">
         ${
-					isScrolling
-						? `
-          <button id="ym-stop">Stop</button>
-        `
-						: `
-          <button class="primary" id="ym-dl-txt">Download .txt</button>
-          <button id="ym-dl-csv">Download .csv</button>
-        `
-				}
+          isScrolling
+            ? `<button id="ym-stop">Stop</button>`
+            : `
+              <button class="primary" id="ym-dl-txt">
+                Download .txt
+              </button>
+              <button id="ym-dl-csv">
+                Download .csv
+              </button>
+            `
+        }
       </div>
 
-      <div class="ym-footer">coded by lok1e with <span>&hearts;</span></div>
+      <div class="ym-footer">
+        coded by lok1e with <span>&hearts;</span>
+      </div>
     `;
 
-		if (isScrolling) {
-			document.getElementById("ym-stop")?.addEventListener("click", () => {
-				isScrolling = false;
-				renderPanel();
-			});
-		} else {
-			document.getElementById("ym-dl-txt")?.addEventListener("click", () => {
-				downloadFile(formatTracks().txt, "tracks.txt");
-			});
-			document.getElementById("ym-dl-csv")?.addEventListener("click", () => {
-				downloadFile(formatTracks().csv, "tracks.csv");
-			});
-		}
-	};
+    if (isScrolling) {
+      panel.querySelector("#ym-stop")?.addEventListener(
+        "click",
+        () => stop()
+      );
+    } else {
+      panel.querySelector("#ym-dl-txt")?.addEventListener(
+        "click",
+        () => {
+          downloadFile(
+            formatTracks().txt,
+            "tracks.txt",
+            "text/plain"
+          );
+        }
+      );
 
-	const extractTracks = () => {
-		const elements = document.querySelectorAll(
-			".HorizontalCardContainer_root__YoAAP[data-intersection-property-id]",
-		);
+      panel.querySelector("#ym-dl-csv")?.addEventListener(
+        "click",
+        () => {
+          downloadFile(
+            formatTracks().csv,
+            "tracks.csv",
+            "text/csv"
+          );
+        }
+      );
+    }
+  };
 
-		elements.forEach((el) => {
-			const titleEl = el.querySelector(".Meta_title__GGBnH");
-			const artistEls = el.querySelectorAll(".Meta_artistCaption__JESZi");
-			const durationEl = el.querySelector(
-				'.CommonControlsBar_duration__un38A span[aria-hidden="true"]',
-			);
+  // =========================
+  // EXTRACT TRACKS
+  // =========================
 
-			if (!titleEl || artistEls.length === 0) return;
+  const extractTracks = () => {
+    const elements = document.querySelectorAll(
+      '[data-test-id="TRACK_PLAYLIST"]'
+    );
 
-			const id = el.getAttribute("data-intersection-property-id");
-			if (tracks.some((t) => t.id === id)) return;
+    elements.forEach((el) => {
+      const indexEl = el.closest("[data-index]");
+      const index = indexEl?.getAttribute("data-index");
 
-			tracks.push({
-				id,
-				title: titleEl.textContent.trim(),
-				artists: Array.from(artistEls)
-					.map((a) => a.textContent.trim())
-					.join(", "),
-				duration: durationEl ? durationEl.textContent.trim() : "",
-			});
-		});
-	};
+      if (index == null) return;
 
-	const scrollPlaylist = () => {
-		const scroller = document.querySelector('[data-virtuoso-scroller="true"]');
-		if (!scroller) return false;
-		scroller.scrollBy(0, 800);
-		return true;
-	};
+      const numericIndex = Number(index);
 
-	const formatTracks = () => ({
-		txt: tracks.map((t) => `${t.artists} - ${t.title}`).join("\n"),
-		csv:
-			"Artist,Title,Duration\n" +
-			tracks
-				.map(
-					(t) =>
-						`"${t.artists.replace(/"/g, '""')}","${t.title.replace(/"/g, '""')}","${t.duration}"`,
-				)
-				.join("\n"),
-	});
+      if (!Number.isInteger(numericIndex)) return;
+      if (tracks.has(numericIndex)) return;
 
-	const downloadFile = (content, filename) => {
-		const url = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
-		const a = Object.assign(document.createElement("a"), { href: url, download: filename });
-		document.body.appendChild(a);
-		a.click();
-		document.body.removeChild(a);
-		URL.revokeObjectURL(url);
-	};
+      const titleEl = el.querySelector(
+        '[data-test-id="TRACK_TITLE"]'
+      );
 
-	const tick = () => {
-		if (!isScrolling) return;
+      const artistEls = el.querySelectorAll(
+        '[data-test-id="SEPARATED_ARTIST_TITLE"]'
+      );
 
-		extractTracks();
-		renderPanel();
+      const durationEl = el.querySelector(
+        '[data-test-id="TRACK_DURATION"] [aria-hidden="true"]'
+      );
 
-		if (tracks.length === lastTrackCount) {
-			sameCountIterations++;
-			if (sameCountIterations >= 3) {
-				isScrolling = false;
-				renderPanel();
-				return;
-			}
-		} else {
-			sameCountIterations = 0;
-		}
+      if (!titleEl || artistEls.length === 0) return;
 
-		lastTrackCount = tracks.length;
+      const title = titleEl.textContent.trim();
 
-		if (scrollPlaylist()) {
-			setTimeout(tick, 1000);
-		} else {
-			isScrolling = false;
-			renderPanel();
-		}
-	};
+      const artists = Array.from(artistEls)
+        .map((artist) => artist.textContent.trim())
+        .filter(Boolean)
+        .join(", ");
 
-	injectStyles();
-	isScrolling = true;
-	extractTracks();
-	renderPanel();
-	tick();
+      const duration = durationEl
+        ? durationEl.textContent.trim()
+        : "";
+
+      const href = titleEl.getAttribute("href") || "";
+
+      const trackId =
+        href.match(/\/track\/(\d+)/)?.[1] || "";
+
+      tracks.set(numericIndex, {
+        index: numericIndex,
+        id: trackId,
+        title,
+        artists,
+        duration,
+      });
+    });
+  };
+
+  // =========================
+  // SCROLLER DETECTION
+  // =========================
+
+  const findScroller = () => {
+    const list = document.querySelector(
+      '[data-test-id="virtuoso-item-list"]'
+    );
+
+    // Основной скроллер виртуального списка
+    const virtuoso = list?.closest(
+      "[data-virtuoso-scroller]"
+    );
+
+    if (virtuoso) return virtuoso;
+
+    // Запасной вариант: ищем прокручиваемого родителя
+    let parent = list?.parentElement;
+
+    while (parent) {
+      const style = getComputedStyle(parent);
+
+      const canScroll =
+        parent.scrollHeight > parent.clientHeight + 10;
+
+      const hasOverflow =
+        /auto|scroll|overlay/.test(style.overflowY);
+
+      if (canScroll && hasOverflow) {
+        return parent;
+      }
+
+      parent = parent.parentElement;
+    }
+
+    return (
+      document.querySelector(
+        '[data-virtuoso-scroller="true"]'
+      ) ||
+      document.scrollingElement
+    );
+  };
+
+  // =========================
+  // FORMAT & DOWNLOAD
+  // =========================
+
+  const getSortedTracks = () =>
+    Array.from(tracks.values()).sort(
+      (a, b) => a.index - b.index
+    );
+
+  const escapeCsv = (value) =>
+    `"${String(value ?? "").replace(/"/g, '""')}"`;
+
+  const formatTracks = () => {
+    const sorted = getSortedTracks();
+
+    const txt = sorted
+      .map((track) => `${track.artists} - ${track.title}`)
+      .join("\n");
+
+    const csv =
+      "\uFEFFArtist,Title,Duration\n" +
+      sorted
+        .map((track) =>
+          [
+            track.artists,
+            track.title,
+            track.duration,
+          ]
+            .map(escapeCsv)
+            .join(",")
+        )
+        .join("\n");
+
+    return { txt, csv };
+  };
+
+  const downloadFile = (content, filename, type) => {
+    const blob = new Blob([content], {
+      type: `${type};charset=utf-8`,
+    });
+
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  // =========================
+  // CONTROL
+  // =========================
+
+  const stop = (message = "Collection stopped") => {
+    if (!isScrolling) return;
+
+    isScrolling = false;
+    status = message;
+
+    renderPanel();
+
+    console.log(
+      `[YM Scraper] Collected ${tracks.size} tracks`
+    );
+  };
+
+  window.__ymScraper = {
+    stop,
+    getTracks: getSortedTracks,
+  };
+
+  // =========================
+  // AUTO SCROLL
+  // =========================
+
+  const scanPlaylist = async () => {
+    const scroller = findScroller();
+
+    if (!scroller) {
+      stop("Scroll container not found");
+      return;
+    }
+
+    // Начинаем с начала плейлиста
+    scroller.scrollTop = 0;
+
+    await sleep(700);
+
+    if (!isScrolling) return;
+
+    extractTracks();
+    renderPanel();
+
+    // Прокручиваем меньше высоты экрана,
+    // чтобы виртуализатор не пропускал треки.
+    const getStep = () =>
+      Math.max(
+        150,
+        Math.min(650, Math.floor(scroller.clientHeight * 0.7))
+      );
+
+    while (isScrolling) {
+      const countBefore = tracks.size;
+      const positionBefore = scroller.scrollTop;
+
+      const maxScroll = Math.max(
+        0,
+        scroller.scrollHeight - scroller.clientHeight
+      );
+
+      const nextPosition = Math.min(
+        positionBefore + getStep(),
+        maxScroll
+      );
+
+      scroller.scrollTop = nextPosition;
+
+      // Ждём обновления виртуального списка
+      await sleep(650);
+
+      if (!isScrolling) return;
+
+      extractTracks();
+      renderPanel();
+
+      const positionAfter = scroller.scrollTop;
+
+      const maxScrollAfter = Math.max(
+        0,
+        scroller.scrollHeight - scroller.clientHeight
+      );
+
+      const atBottom =
+        maxScrollAfter - positionAfter <= 3;
+
+      const notMoving =
+        Math.abs(positionAfter - positionBefore) <= 1;
+
+      const noNewTracks =
+        tracks.size === countBefore;
+
+      // Завершение только после нескольких проверок
+      if ((atBottom || notMoving) && noNewTracks) {
+        idleIterations++;
+      } else {
+        idleIterations = 0;
+      }
+
+      if (idleIterations >= 4) {
+        if (atBottom) {
+          stop("Collection complete");
+        } else {
+          stop("Scrolling stopped. Check playlist.");
+        }
+        return;
+      }
+    }
+  };
+
+  // =========================
+  // START
+  // =========================
+
+  injectStyles();
+  renderPanel();
+
+  scanPlaylist().catch((error) => {
+    console.error("[YM Scraper]", error);
+    stop("Error. Check console.");
+  });
 })();
